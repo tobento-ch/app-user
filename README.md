@@ -31,6 +31,7 @@ User support for the app with authentication and authorization.
         - [Verified Middleware](#verified-middleware)
         - [Verify Permission Middleware](#verify-permission-middleware)
         - [Verify Route Permission Middleware](#verify-route-permission-middleware)
+            - [Permissions Per Route Uri Parameter](#permissions-per-route-uri-parameter)
         - [Verify Role Middleware](#verify-role-middleware)
     - [Authenticator](#authenticator)
         - [Identity Authenticator](#identity-authenticator)
@@ -1134,7 +1135,7 @@ $app->boot(\Tobento\App\User\Boot\User::class);
 $app->booting();
 
 // Routes:
-$app->routeResource('roles', RolesController::class))
+$app->routeResource('roles', RolesController::class)
     ->middleware([
         VerifyRoutePermission::class,
         'permissions' => [
@@ -1166,6 +1167,54 @@ $app->run();
 ```
 
 Check out the [Http User Error Handler Boot](#http-user-error-handler-boot) how to handle the exception.
+
+#### Permissions Per Route Uri Parameter
+
+If one route handles several actions by a route uri parameter, you may define a permission for each value of the parameter. Set the parameter name with ```route_uri_parameter``` and map each value to its permission with ```permissions```. Values not listed are denied.
+
+```php
+use Tobento\App\AppFactory;
+use Tobento\App\User\Middleware\VerifyRoutePermission;
+
+$app = new AppFactory()->createApp();
+
+// Add directories:
+$app->dirs()
+    ->dir(realpath(__DIR__.'/../'), 'root')
+    ->dir(realpath(__DIR__.'/../app/'), 'app')
+    ->dir($app->dir('app').'config', 'config', group: 'config')
+    ->dir($app->dir('root').'public', 'public')
+    ->dir($app->dir('root').'vendor', 'vendor');
+
+// Adding boots:
+$app->boot(\Tobento\App\Http\Boot\Routing::class);
+$app->boot(\Tobento\App\User\Boot\User::class);
+$app->booting();
+
+// Routes:
+$app->route('GET', 'articles/{id}/{action}', ArticleActionController::class)
+    ->name('articles.action')
+    ->middleware([
+        VerifyRoutePermission::class,
+        'permissions' => [
+            'articles.action' => [
+                // the name of the route uri parameter:
+                'route_uri_parameter' => 'action',
+                
+                // 'parameter value' => 'permission'
+                'permissions' => [
+                    'publish' => 'articles.publish',
+                    'archive' => 'articles.archive',
+                ],
+            ],
+        ],
+    ]);
+
+// Run the app:
+$app->run();
+```
+
+A request to ```articles/5/publish``` needs the ```articles.publish``` permission. A request to ```articles/5/delete``` is denied, because ```delete``` is not listed.
 
 ### Verify Role Middleware
 
