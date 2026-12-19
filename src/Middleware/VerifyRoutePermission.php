@@ -18,6 +18,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Tobento\Service\Acl\AclInterface;
+use Tobento\Service\Routing\RouterInterface;
 use Tobento\App\User\Exception\PermissionDeniedException;
 
 /**
@@ -29,7 +30,10 @@ class VerifyRoutePermission implements MiddlewareInterface
      * Create a new VerifyRoutePermission.
      *
      * @param AclInterface $acl
-     * @param array<string, string> $permissions E.g ['route.name' => 'permission']
+     * @param null|RouterInterface $router Required for permissions per route uri parameter.
+     * @param array<string, string|array{route_uri_parameter: string, permissions: array<string, string>}> $permissions
+     *        E.g ['route.name' => 'permission'] or per value of a route uri parameter
+     *        ['route.name' => ['route_uri_parameter' => 'action', 'permissions' => ['revise' => 'permission']]]
      * @param string $message
      * @param string $messageLevel
      * @param null|string $redirectUri
@@ -37,6 +41,7 @@ class VerifyRoutePermission implements MiddlewareInterface
      */
     public function __construct(
         protected AclInterface $acl,
+        protected null|RouterInterface $router = null,
         protected array $permissions = [],
         protected string $message = '',
         protected string $messageLevel = '',
@@ -69,6 +74,11 @@ class VerifyRoutePermission implements MiddlewareInterface
         
         $permission = $this->permissions[$routeName] ?? null;
         
+        // Permissions per value of a route uri parameter, e.g. the action of a dynamic route:
+        if (is_array($permission)) {
+            $permission = $this->findParameterPermission($permission);
+        }
+        
         if (!is_string($permission)) {
             throw new PermissionDeniedException(
                 permission: '',
@@ -91,5 +101,32 @@ class VerifyRoutePermission implements MiddlewareInterface
         }
         
         return $handler->handle($request);
+    }
+    
+    /**
+     * Returns the permission for the value of the configured route uri parameter, or null if none.
+     *
+     * @param array<array-key, mixed> $config
+     * @return null|string
+     */
+    protected function findParameterPermission(array $config): null|string
+    {
+        $parameter = $config['route_uri_parameter'] ?? null;
+        $permissions = $config['permissions'] ?? null;
+        
+        if (!is_string($parameter) || !is_array($permissions)) {
+            return null;
+        }
+        
+        $parameters = $this->router?->getMatchedRoute()?->getParameter('request_parameters');
+        $value = is_array($parameters) ? ($parameters[$parameter] ?? null) : null;
+        
+        if (!is_string($value)) {
+            return null;
+        }
+        
+        $permission = $permissions[$value] ?? null;
+        
+        return is_string($permission) ? $permission : null;
     }
 }
